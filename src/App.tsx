@@ -13,10 +13,12 @@ const INITIAL_HUD: HudSnapshot = {
   lapProgress: 0,
   lapTime: 0,
   bestLapTime: null,
-  loopLength: 767,
-  mapX: 0.22,
-  mapY: 0.77,
+  loopLength: 1646,
+  mapX: 0.13,
+  mapY: 0.52,
   mapHeading: -Math.PI / 2,
+  zone: 'village',
+  halfWidth: 5.2,
   speedKmh: 36,
   mugs: 0,
   combo: 1,
@@ -44,6 +46,7 @@ export default function App() {
 
     const params = new URLSearchParams(window.location.search);
     const autostart = params.get('autostart') === '1';
+    const startZone = params.get('zone') === 'lake' ? 'lake' : 'village';
 
     const engine = new GiethoornGameEngine(
       mountEl,
@@ -51,6 +54,7 @@ export default function App() {
         setHud(snapshot);
       },
       autostart,
+      startZone,
     );
     engineRef.current = engine;
 

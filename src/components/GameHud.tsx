@@ -1,5 +1,10 @@
 import React from 'react';
-import { MINIMAP_HOUSES, MINIMAP_LOOP_POINTS } from '../game/giethoornLoop';
+import {
+  MINIMAP_HOUSES,
+  MINIMAP_ISLANDS,
+  MINIMAP_LAKE_POINTS,
+  MINIMAP_LOOP_POINTS,
+} from '../game/giethoornLoop';
 import { HudSnapshot } from '../game/types';
 
 interface GameHudProps {
@@ -83,46 +88,89 @@ const MINIMAP_PATH_D =
   MINIMAP_LOOP_POINTS.map((p, idx) => `${idx === 0 ? 'M' : 'L'}${(p.mx * 100).toFixed(1)},${(p.my * 100).toFixed(1)}`).join(' ') +
   ' Z';
 
-/** Compact retro PS2 corner route map showing the real Giethoorn house layout & closed canal loop */
+const MINIMAP_LAKE_D =
+  MINIMAP_LAKE_POINTS.map((p, idx) => `${idx === 0 ? 'M' : 'L'}${(p.mx * 100).toFixed(1)},${(p.my * 100).toFixed(1)}`).join(' ') +
+  ' Z';
+
+const MINIMAP_ISLAND_DS = MINIMAP_ISLANDS.map(
+  (isl) =>
+    isl.map((p, idx) => `${idx === 0 ? 'M' : 'L'}${(p.mx * 100).toFixed(1)},${(p.my * 100).toFixed(1)}`).join(' ') +
+    ' Z',
+);
+
+const ZONE_LABELS: Record<HudSnapshot['zone'], string> = {
+  village: 'DORPSGRACHT',
+  canal: 'GRACHT',
+  lake: 'BOVENWIJDE',
+};
+
+/** Compact retro PS2 corner route map showing Giethoorn village houses, Bovenwijde lake, islands & skating loop */
 function GiethoornMinimap({ hud }: { hud: HudSnapshot }) {
   const px = hud.mapX * 100;
   const py = hud.mapY * 100;
   const deg = (hud.mapHeading * 180) / Math.PI;
   const startPt = MINIMAP_LOOP_POINTS[0];
+  const zoneLabel = ZONE_LABELS[hud.zone];
 
   return (
     <div
       className="hidden sm:flex flex-col items-center gap-1 select-none"
       data-testid="hud-minimap"
-      aria-label={`Giethoorn circuit map, Lap ${hud.lap}`}
+      data-zone={hud.zone}
+      aria-label={`Giethoorn circuit map, ${zoneLabel}, Lap ${hud.lap}`}
     >
-      <div className="w-28 bg-[rgba(12,21,31,0.72)] border border-[rgba(206,224,238,0.45)] p-1.5 flex flex-col gap-0.5">
+      <div className="w-32 bg-[rgba(12,21,31,0.78)] border border-[rgba(206,224,238,0.48)] p-1.5 flex flex-col gap-0.5">
         <div className="flex items-center justify-between font-arcade uppercase text-[9px] font-bold tracking-wider text-[#cfe1f0]">
-          <span>GIETHOORN</span>
+          <span
+            className={hud.zone === 'lake' ? 'text-[#93d8ff]' : 'text-[#cfe1f0]'}
+            data-testid="hud-zone"
+          >
+            {zoneLabel}
+          </span>
           <span className="text-[#ffd166]" data-testid="hud-lap">LAP {hud.lap}</span>
         </div>
-        <div className="w-full aspect-square">
-          <svg viewBox="0 0 100 100" className="w-full h-full overflow-visible">
-            {/* Real Giethoorn village houses from the map */}
-            <g fill="rgba(222, 206, 184, 0.48)">
+        <div className="w-full aspect-square overflow-hidden bg-[rgba(19,31,43,0.75)]">
+          <svg viewBox="0 0 100 100" className="w-full h-full">
+            {/* Real Bovenwijde open lake polygon from /giethoorn-2.svg */}
+            <path
+              d={MINIMAP_LAKE_D}
+              fill="rgba(116, 174, 212, 0.42)"
+              stroke="rgba(174, 216, 240, 0.52)"
+              strokeWidth="0.9"
+              strokeLinejoin="round"
+            />
+
+            {/* Real Bovenwijde islands (Hoofdeiland & Zuideiland) */}
+            {MINIMAP_ISLAND_DS.map((d, idx) => (
+              <path
+                key={idx}
+                d={d}
+                fill="rgba(222, 232, 238, 0.85)"
+                stroke="rgba(18, 34, 48, 0.8)"
+                strokeWidth="0.7"
+              />
+            ))}
+
+            {/* Real Giethoorn village & lakefront buildings from /giethoorn-1.dae */}
+            <g fill="rgba(226, 206, 180, 0.58)">
               {MINIMAP_HOUSES.map((h, i) => (
                 <circle key={i} cx={h.mx * 100} cy={h.my * 100} r={h.r} />
               ))}
             </g>
 
-            {/* Closed Giethoorn canal skating circuit */}
+            {/* Closed Dorpsgracht + Bovenwijde skating circuit */}
             <path
               d={MINIMAP_PATH_D}
               fill="none"
-              stroke="rgba(18, 34, 48, 0.9)"
-              strokeWidth="5.2"
+              stroke="rgba(14, 28, 40, 0.92)"
+              strokeWidth="4.2"
               strokeLinejoin="round"
             />
             <path
               d={MINIMAP_PATH_D}
               fill="none"
-              stroke="#b7dcf2"
-              strokeWidth="2.8"
+              stroke="#cce8fa"
+              strokeWidth="2.1"
               strokeLinejoin="round"
             />
 
@@ -131,20 +179,20 @@ function GiethoornMinimap({ hud }: { hud: HudSnapshot }) {
               <circle
                 cx={startPt.mx * 100}
                 cy={startPt.my * 100}
-                r="2.4"
+                r="2.2"
                 fill="#ffd166"
                 stroke="#101b29"
-                strokeWidth="0.9"
+                strokeWidth="0.8"
               />
             )}
 
             {/* Live red skater position + heading chevron */}
             <g transform={`translate(${px.toFixed(1)}, ${py.toFixed(1)}) rotate(${deg.toFixed(1)})`}>
               <polygon
-                points="5.2,0 -3.2,-3.4 -1.6,0 -3.2,3.4"
+                points="4.8,0 -3.0,-3.1 -1.5,0 -3.0,3.1"
                 fill="#e03128"
                 stroke="#ffffff"
-                strokeWidth="1.0"
+                strokeWidth="0.9"
               />
             </g>
           </svg>

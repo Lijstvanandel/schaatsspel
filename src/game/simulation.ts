@@ -1,6 +1,8 @@
 import {
+  getSkateLimitAt,
   LOOP_LENGTH,
   loopToWorld,
+  sampleLoop,
   worldToMinimap,
 } from './giethoornLoop';
 import {
@@ -253,20 +255,56 @@ function spawnWave(sim: SimulationState): void {
   const roll = nextRand(sim);
   const z = WORLD.SPAWN_Z;
 
-  // Choose obstacle archetype with progressive variety
+  // Query geographic zone & navigable ice half-width at the spawn point ahead along the loop
+  const spawnS = sim.distance - z;
+  const spawnInfo = sampleLoop(spawnS);
+  const halfW = spawnInfo.halfWidth;
+  const skateSpan = Math.max(4.0, halfW - (halfW > 8.5 ? 1.6 : 0.9));
+  const zone = spawnInfo.zone;
+
+  // Choose zone-appropriate obstacle archetype:
+  // - Narrow Dorpsgracht ('village'): wooden footbridges (low duck & pillar arches), bank snowdrifts, canal skaters
+  // - Transition canals ('canal'): bank reed/snowdrifts, ice cracks (wakken), skaters (no wide-span bridges)
+  // - Open Bovenwijde ('lake'): open-water ice cracks/wakken, windblown snow hummocks, wide tour skaters (NO canal bridges!)
   let kind: ObstacleKind;
-  if (roll < 0.2) {
-    kind = 'bridge_low';
-  } else if (roll < 0.38) {
-    kind = 'bridge_pillars';
-  } else if (roll < 0.58) {
-    kind = 'snowdrift';
-  } else if (roll < 0.74) {
-    kind = 'skater_glide';
-  } else if (roll < 0.88) {
-    kind = 'skater_weave';
+  if (zone === 'lake') {
+    if (roll < 0.30) {
+      kind = 'ice_crack';
+    } else if (roll < 0.54) {
+      kind = 'snowdrift';
+    } else if (roll < 0.74) {
+      kind = 'skater_glide';
+    } else if (roll < 0.90) {
+      kind = 'skater_weave';
+    } else {
+      kind = 'skater_oncoming';
+    }
+  } else if (zone === 'canal') {
+    if (roll < 0.24) {
+      kind = 'ice_crack';
+    } else if (roll < 0.50) {
+      kind = 'snowdrift';
+    } else if (roll < 0.72) {
+      kind = 'skater_glide';
+    } else if (roll < 0.88) {
+      kind = 'skater_weave';
+    } else {
+      kind = diff > 0.12 ? 'skater_oncoming' : 'skater_glide';
+    }
   } else {
-    kind = diff > 0.12 ? 'skater_oncoming' : 'skater_glide';
+    if (roll < 0.22) {
+      kind = 'bridge_low';
+    } else if (roll < 0.42) {
+      kind = 'bridge_pillars';
+    } else if (roll < 0.60) {
+      kind = 'snowdrift';
+    } else if (roll < 0.76) {
+      kind = 'skater_glide';
+    } else if (roll < 0.90) {
+      kind = 'skater_weave';
+    } else {
+      kind = diff > 0.12 ? 'skater_oncoming' : 'skater_glide';
+    }
   }
 
   if (kind === 'bridge_low') {
@@ -288,7 +326,6 @@ function spawnWave(sim: SimulationState): void {
       passed: false,
       hit: false,
     });
-    // Reward ducking right through the center/lane with a Koek en Zopie mug underneath!
     const mugX = (nextRand(sim) - 0.5) * 4.4;
     sim.mugs.push({
       id: sim.nextEntityId++,
@@ -298,7 +335,6 @@ function spawnWave(sim: SimulationState): void {
       collected: false,
     });
   } else if (kind === 'bridge_pillars') {
-    // 2 configurations: center single pillar OR twin split pillars with wide open center/flanks
     const pattern = nextRand(sim) < 0.5 ? 'twin' : 'center';
     const pillarXs = pattern === 'twin' ? [-2.2, 2.2] : [0];
     sim.obstacles.push({
@@ -320,7 +356,6 @@ function spawnWave(sim: SimulationState): void {
       passed: false,
       hit: false,
     });
-    // Place a mug in a clear lane
     const mugX = pattern === 'twin' ? 0 : nextRand(sim) < 0.5 ? -2.4 : 2.4;
     sim.mugs.push({
       id: sim.nextEntityId++,
@@ -329,19 +364,20 @@ function spawnWave(sim: SimulationState): void {
       bobPhase: nextRand(sim) * Math.PI * 2,
       collected: false,
     });
-  } else if (kind === 'snowdrift') {
-    const side = nextRand(sim) < 0.5 ? -1 : 1;
-    const width = 2.4 + nextRand(sim) * 1.1;
-    const x = side * (WORLD.CANAL_HALF_WIDTH - width * 0.5 - 0.15);
+  } else if (kind === 'ice_crack') {
+    // Open-water wak / dark pressure crack on open lake or wide canal with ample room to carve around
+    const crackW = zone === 'lake' ? 4.8 + nextRand(sim) * 3.4 : 3.0 + nextRand(sim) * 1.4;
+    const maxOffset = Math.max(1.2, skateSpan - crackW * 0.5 - 1.2);
+    const x = (nextRand(sim) - 0.5) * 2 * maxOffset;
     sim.obstacles.push({
       id: sim.nextEntityId++,
-      kind: 'snowdrift',
+      kind: 'ice_crack',
       x,
       baseX: x,
       z,
-      width,
-      depth: 3.2,
-      height: 0.95,
+      width: crackW,
+      depth: 2.8,
+      height: 0.35,
       speed: 0,
       weaveAmp: 0,
       weaveFreq: 0,
@@ -350,9 +386,65 @@ function spawnWave(sim: SimulationState): void {
       passed: false,
       hit: false,
     });
-    // Possibly add a staggered snowdrift or AI skater further ahead on opposite side at higher difficulty
-    if (diff > 0.25 && nextRand(sim) < 0.55) {
-      const oppX = -side * (1.2 + nextRand(sim) * 1.8);
+    // Reward carving cleanly past the wak with a mug on the safe open-ice flank
+    const mugSide = x > 0 ? -1 : 1;
+    const mugX = Math.max(
+      -skateSpan + 1.0,
+      Math.min(skateSpan - 1.0, x + mugSide * (crackW * 0.5 + 2.4)),
+    );
+    sim.mugs.push({
+      id: sim.nextEntityId++,
+      x: mugX,
+      z: z - 1.5,
+      bobPhase: nextRand(sim) * Math.PI * 2,
+      collected: false,
+    });
+  } else if (kind === 'snowdrift') {
+    const side = nextRand(sim) < 0.5 ? -1 : 1;
+    if (zone === 'lake') {
+      // Windblown snow hummocks / reed tufts scattered across wide open lake ice
+      const width = 3.2 + nextRand(sim) * 2.2;
+      const x = (nextRand(sim) - 0.5) * (skateSpan * 1.35);
+      sim.obstacles.push({
+        id: sim.nextEntityId++,
+        kind: 'snowdrift',
+        x,
+        baseX: x,
+        z,
+        width,
+        depth: 3.6,
+        height: 1.0,
+        speed: 0,
+        weaveAmp: 0,
+        weaveFreq: 0,
+        weavePhase: 0,
+        variant: Math.floor(nextRand(sim) * 3),
+        passed: false,
+        hit: false,
+      });
+    } else {
+      const width = 2.4 + nextRand(sim) * 1.1;
+      const x = side * (halfW - width * 0.5 - 0.15);
+      sim.obstacles.push({
+        id: sim.nextEntityId++,
+        kind: 'snowdrift',
+        x,
+        baseX: x,
+        z,
+        width,
+        depth: 3.2,
+        height: 0.95,
+        speed: 0,
+        weaveAmp: 0,
+        weaveFreq: 0,
+        weavePhase: 0,
+        variant: Math.floor(nextRand(sim) * 3),
+        passed: false,
+        hit: false,
+      });
+    }
+    if (diff > 0.2 && nextRand(sim) < 0.55) {
+      const oppX = -side * Math.min(skateSpan - 1.2, 1.4 + nextRand(sim) * (zone === 'lake' ? 5.5 : 1.8));
       sim.mugs.push({
         id: sim.nextEntityId++,
         x: oppX,
@@ -362,7 +454,8 @@ function spawnWave(sim: SimulationState): void {
       });
     }
   } else if (kind === 'skater_glide') {
-    const laneX = (nextRand(sim) - 0.5) * 6.4;
+    const laneSpread = zone === 'lake' ? skateSpan * 1.35 : 6.4;
+    const laneX = (nextRand(sim) - 0.5) * laneSpread;
     sim.obstacles.push({
       id: sim.nextEntityId++,
       kind: 'skater_glide',
@@ -380,18 +473,43 @@ function spawnWave(sim: SimulationState): void {
       passed: false,
       hit: false,
     });
+    // On wide open Bovenwijde lake, spawn a second companion tour skater in another lane
+    if (zone === 'lake') {
+      const mateX = Math.max(
+        -skateSpan + 1.5,
+        Math.min(skateSpan - 1.5, laneX + (laneX > 0 ? -5.8 : 5.8)),
+      );
+      sim.obstacles.push({
+        id: sim.nextEntityId++,
+        kind: 'skater_glide',
+        x: mateX,
+        baseX: mateX,
+        z: z - 7,
+        width: 0.84,
+        depth: 0.84,
+        height: 1.72,
+        speed: 6.0 + nextRand(sim) * 2.2,
+        weaveAmp: 0,
+        weaveFreq: 0,
+        weavePhase: nextRand(sim) * Math.PI * 2,
+        variant: Math.floor(nextRand(sim) * 4),
+        passed: false,
+        hit: false,
+      });
+    }
     if (nextRand(sim) < 0.6) {
-      const mugX = laneX > 0 ? laneX - 2.3 : laneX + 2.3;
+      const mugX = laneX > 0 ? laneX - 2.4 : laneX + 2.4;
       sim.mugs.push({
         id: sim.nextEntityId++,
-        x: Math.max(-3.6, Math.min(3.6, mugX)),
+        x: Math.max(-skateSpan + 0.8, Math.min(skateSpan - 0.8, mugX)),
         z: z - 4,
         bobPhase: nextRand(sim) * Math.PI * 2,
         collected: false,
       });
     }
   } else if (kind === 'skater_weave') {
-    const baseX = (nextRand(sim) - 0.5) * 3.4;
+    const baseSpread = zone === 'lake' ? skateSpan * 1.0 : 3.4;
+    const baseX = (nextRand(sim) - 0.5) * baseSpread;
     sim.obstacles.push({
       id: sim.nextEntityId++,
       kind: 'skater_weave',
@@ -402,16 +520,16 @@ function spawnWave(sim: SimulationState): void {
       depth: 0.84,
       height: 1.72,
       speed: 4.8 + nextRand(sim) * 2.0,
-      weaveAmp: 1.5 + nextRand(sim) * 0.7,
-      weaveFreq: 1.5 + nextRand(sim) * 0.6,
+      weaveAmp: zone === 'lake' ? 2.8 + nextRand(sim) * 1.4 : 1.5 + nextRand(sim) * 0.7,
+      weaveFreq: 1.4 + nextRand(sim) * 0.6,
       weavePhase: nextRand(sim) * Math.PI * 2,
       variant: Math.floor(nextRand(sim) * 4),
       passed: false,
       hit: false,
     });
   } else {
-    // Oncoming skater
-    const laneX = (nextRand(sim) - 0.5) * 6.0;
+    const laneSpread = zone === 'lake' ? skateSpan * 1.2 : 6.0;
+    const laneX = (nextRand(sim) - 0.5) * laneSpread;
     sim.obstacles.push({
       id: sim.nextEntityId++,
       kind: 'skater_oncoming',
@@ -425,30 +543,30 @@ function spawnWave(sim: SimulationState): void {
       weaveAmp: 0,
       weaveFreq: 0,
       weavePhase: nextRand(sim) * Math.PI * 2,
-      variant: 3, // Bright purple/striped beanie contrasting oncoming outfit
+      variant: 3,
       passed: false,
       hit: false,
     });
   }
 
-  // Also occasionally spawn a curving 3-mug Koek en Zopie line in open space
-  if (nextRand(sim) < 0.35) {
-    const startX = (nextRand(sim) - 0.5) * 5.2;
+  // Sweeping Koek en Zopie mug lines (broader carving arcs on open Bovenwijde lake!)
+  if (nextRand(sim) < (zone === 'lake' ? 0.5 : 0.35)) {
+    const startX = (nextRand(sim) - 0.5) * (zone === 'lake' ? skateSpan * 1.1 : 5.2);
     const curveDir = startX > 0 ? -1 : 1;
+    const stepLat = zone === 'lake' ? 1.55 : 0.75;
     for (let i = 0; i < 3; i++) {
       sim.mugs.push({
         id: sim.nextEntityId++,
-        x: Math.max(-3.6, Math.min(3.6, startX + curveDir * i * 0.75)),
-        z: z - 10 - i * 4.2,
+        x: Math.max(-skateSpan + 0.8, Math.min(skateSpan - 0.8, startX + curveDir * i * stepLat)),
+        z: z - 10 - i * 4.4,
         bobPhase: i * 0.8,
         collected: false,
       });
     }
   }
 
-  // Spacing tightens smoothly as distance increases (always readable and fair)
-  const minGap = 27 - diff * 8.5;
-  const maxGap = 38 - diff * 10;
+  const minGap = (zone === 'lake' ? 24 : 27) - diff * 8.0;
+  const maxGap = (zone === 'lake' ? 35 : 38) - diff * 9.5;
   sim.nextSpawnDist = sim.distance + minGap + nextRand(sim) * (maxGap - minGap);
 }
 
@@ -644,15 +762,16 @@ export function stepSimulation(
   p.vx = Math.max(-maxLatSpeed, Math.min(maxLatSpeed, p.vx));
   p.x += p.vx * dt;
 
-  // Canal wooden kerb bounce guard
-  if (p.x < -WORLD.SKATE_LIMIT_X) {
-    p.x = -WORLD.SKATE_LIMIT_X;
+  // Dynamic lateral boundary matching the real canal/lake width at current position
+  const dynamicLimitX = getSkateLimitAt(sim.distance);
+  if (p.x < -dynamicLimitX) {
+    p.x = -dynamicLimitX;
     if (p.vx < -1.8) {
       events.push({ type: 'kerb_scrape', x: p.x, intensity: Math.min(1, Math.abs(p.vx) / 8) });
     }
     p.vx = Math.abs(p.vx) * 0.35;
-  } else if (p.x > WORLD.SKATE_LIMIT_X) {
-    p.x = WORLD.SKATE_LIMIT_X;
+  } else if (p.x > dynamicLimitX) {
+    p.x = dynamicLimitX;
     if (p.vx > 1.8) {
       events.push({ type: 'kerb_scrape', x: p.x, intensity: Math.min(1, Math.abs(p.vx) / 8) });
     }
@@ -713,10 +832,11 @@ export function stepSimulation(
   for (const obs of sim.obstacles) {
     obs.z += (p.speed - obs.speed) * dt;
     if (obs.kind === 'skater_weave') {
+      const obsLimit = Math.max(3.6, getSkateLimitAt(sim.distance - obs.z) - 0.5);
       obs.x = Math.max(
-        -WORLD.SKATE_LIMIT_X + 0.4,
+        -obsLimit,
         Math.min(
-          WORLD.SKATE_LIMIT_X - 0.4,
+          obsLimit,
           obs.baseX + Math.sin(sim.time * obs.weaveFreq + obs.weavePhase) * obs.weaveAmp,
         ),
       );
@@ -748,7 +868,11 @@ export function stepSimulation(
         } else {
           setFeedback(
             sim,
-            obs.kind === 'bridge_low' ? 'DUCK UNDER LOW BRIDGES!' : 'WATCH THE ICE!',
+            obs.kind === 'bridge_low'
+              ? 'DUCK UNDER LOW BRIDGES!'
+              : obs.kind === 'ice_crack'
+                ? 'WATCH THE WAK!'
+                : 'WATCH THE ICE!',
             1.15,
           );
           events.push({ type: 'hit_obstacle', x: p.x });
@@ -824,6 +948,8 @@ export function buildHudSnapshot(sim: SimulationState): HudSnapshot {
     mapX: mm.mx,
     mapY: mm.my,
     mapHeading,
+    zone: worldPos.zone,
+    halfWidth: Number(worldPos.halfWidth.toFixed(1)),
     speedKmh: Math.round(sim.player.speed * 3.1),
     mugs: sim.mugsCollected,
     combo: sim.combo,

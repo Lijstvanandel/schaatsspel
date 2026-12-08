@@ -931,6 +931,96 @@ export function createSnowdrift(
   return group;
 }
 
+/**
+ * Open-water 'wak' (dark unfrozen ice crack/hole) with jagged white ice rim shards
+ * and traditional Dutch red-and-white wooden warning stakes flanking each side.
+ */
+export function createIceCrack(
+  textures: GameTextureSet,
+  width: number,
+  depth: number,
+): THREE.Group {
+  const group = new THREE.Group();
+  const snap = 0.38;
+
+  const darkWaterMat = new THREE.MeshBasicMaterial({
+    color: 0x0d1c29,
+  });
+  const rimIceMat = createPS2Material({
+    map: textures.snow,
+    color: 0xdcebf7,
+    snapStrength: snap,
+    ditherStrength: 0.14,
+  });
+  const stakeWoodMat = createPS2Material({
+    color: 0x4c3726,
+    snapStrength: snap,
+    ditherStrength: 0.14,
+  });
+  const redBandMat = createPS2Material({
+    color: 0xc82b24,
+    snapStrength: snap,
+    ditherStrength: 0.14,
+  });
+  const whiteBandMat = createPS2Material({
+    color: 0xf2f4f7,
+    snapStrength: snap,
+    ditherStrength: 0.14,
+  });
+
+  // Irregular jagged polygonal dark-water opening flush on the ice surface (y = 0.014)
+  const holeShape = new THREE.Shape();
+  const pts = 10;
+  for (let i = 0; i < pts; i++) {
+    const ang = (i / pts) * Math.PI * 2;
+    const jitter = i % 2 === 0 ? 1.0 : 0.78;
+    const px = Math.cos(ang) * (width * 0.48) * jitter;
+    const py = Math.sin(ang) * (depth * 0.46) * jitter;
+    if (i === 0) holeShape.moveTo(px, py);
+    else holeShape.lineTo(px, py);
+  }
+  holeShape.closePath();
+
+  const holeGeo = new THREE.ShapeGeometry(holeShape);
+  holeGeo.rotateX(-Math.PI / 2);
+  const holeMesh = new THREE.Mesh(holeGeo, darkWaterMat);
+  holeMesh.position.y = 0.014;
+  group.add(holeMesh);
+
+  // Broken frosted ice chunks ringing the dark wak edge
+  for (let i = 0; i < 8; i++) {
+    const ang = (i / 8) * Math.PI * 2 + 0.2;
+    const rx = Math.cos(ang) * (width * 0.47);
+    const rz = Math.sin(ang) * (depth * 0.44);
+    const slab = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.12, 0.46), rimIceMat);
+    slab.position.set(rx, 0.055, rz);
+    slab.rotation.set((i % 2 ? 0.12 : -0.1), ang + 0.4, 0.08);
+    group.add(slab);
+  }
+
+  // Pair of traditional Dutch red/white warning stakes ('wak-baken') flanking the hazard
+  for (const side of [-1, 1]) {
+    const sx = side * (width * 0.52);
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.052, 1.45, 5), stakeWoodMat);
+    post.position.set(sx, 0.72, 0);
+    post.rotation.z = -side * 0.08;
+    post.castShadow = true;
+    group.add(post);
+
+    const redTop = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.056, 0.28, 6), redBandMat);
+    redTop.position.set(sx + side * 0.03, 1.24, 0);
+    redTop.rotation.z = -side * 0.08;
+    group.add(redTop);
+
+    const whiteMid = new THREE.Mesh(new THREE.CylinderGeometry(0.054, 0.054, 0.22, 6), whiteBandMat);
+    whiteMid.position.set(sx + side * 0.015, 0.99, 0);
+    whiteMid.rotation.z = -side * 0.08;
+    group.add(whiteMid);
+  }
+
+  return group;
+}
+
 export interface MugVisual {
   group: THREE.Group;
   mugBody: THREE.Group;

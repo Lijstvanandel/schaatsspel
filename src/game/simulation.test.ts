@@ -194,3 +194,32 @@ test('completing a full Giethoorn circuit increments lap, records bestLapTime, a
   assert.ok(snap.mapY > 0 && snap.mapY < 1);
 });
 
+test('open Bovenwijde lake widens lateral carving space and spawns lake-appropriate obstacles (no canal bridges)', () => {
+  const sim = createSimulation(0, 777);
+  startRun(sim, 777);
+  sim.obstacles = [];
+  sim.mugs = [];
+
+  // Position skater in the wide Bovenwijde lake zone (~50% around the loop)
+  const snap0 = buildHudSnapshot(sim);
+  sim.distance = snap0.loopLength * 0.48;
+  sim.nextSpawnDist = sim.distance + 1;
+
+  const lakeSnap = buildHudSnapshot(sim);
+  assert.equal(lakeSnap.zone, 'lake', `Expected lake zone, got ${lakeSnap.zone}`);
+  assert.ok(lakeSnap.halfWidth >= 14, `Expected wide lake halfWidth >= 14, got ${lakeSnap.halfWidth}`);
+
+  // Carve strongly to the right — should cleanly exceed narrow canal SKATE_LIMIT_X (4.3m)
+  for (let i = 0; i < 120; i++) {
+    stepSimulation(sim, 1 / 60, { ...IDLE_INPUT, right: true });
+  }
+  assert.ok(sim.player.x > 8.5, `Skater should carve wide across Bovenwijde (got x=${sim.player.x})`);
+
+  // Verify none of the obstacles spawned on the open lake are narrow canal bridges
+  for (const obs of sim.obstacles) {
+    assert.notEqual(obs.kind, 'bridge_low', 'Open lake must not spawn low canal bridges');
+    assert.notEqual(obs.kind, 'bridge_pillars', 'Open lake must not spawn bridge pillars');
+  }
+});
+
+

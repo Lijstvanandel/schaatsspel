@@ -1,3 +1,5 @@
+import type { RouteZone } from './giethoornMapData';
+
 export type GamePhase = 'title' | 'playing' | 'paused' | 'gameover';
 
 export type ObstacleKind =
@@ -5,6 +7,7 @@ export type ObstacleKind =
   | 'skater_weave'
   | 'skater_oncoming'
   | 'snowdrift'
+  | 'ice_crack'
   | 'bridge_low'
   | 'bridge_pillars';
 
@@ -94,6 +97,8 @@ export interface HudSnapshot {
   mapX: number; // normalized [0..1] minimap X
   mapY: number; // normalized [0..1] minimap Y
   mapHeading: number; // 2D canvas/SVG heading radians (0 = right, PI/2 = down)
+  zone: RouteZone; // 'village' (Dorpsgracht) | 'canal' | 'lake' (Bovenwijde)
+  halfWidth: number; // current navigable ice half-width (meters)
   speedKmh: number;
   mugs: number;
   combo: number;

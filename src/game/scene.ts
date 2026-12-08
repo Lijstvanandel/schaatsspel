@@ -1,11 +1,12 @@
 import * as THREE from 'three';
 import { RetroIceAudio } from './audio';
-import { LoopSample, sampleLoop } from './giethoornLoop';
+import { LOOP_LENGTH, LoopSample, sampleLoop } from './giethoornLoop';
 import { buildGiethoornMapWorld } from './giethoornWorld';
 import {
   AI_SKATER_PALETTES,
   animateSkaterRig,
   createHighBridge,
+  createIceCrack,
   createKoekEnZopieMug,
   createLowBridge,
   createSkaterRig,
@@ -146,7 +147,12 @@ export class GiethoornGameEngine {
   private camFov = 57;
   private resizeObserver: ResizeObserver | null = null;
 
-  constructor(container: HTMLElement, onHudUpdate: (hud: HudSnapshot) => void, autostart: boolean) {
+  constructor(
+    container: HTMLElement,
+    onHudUpdate: (hud: HudSnapshot) => void,
+    autostart: boolean,
+    startZone: 'village' | 'lake' = 'village',
+  ) {
     this.container = container;
     this.onHudUpdate = onHudUpdate;
     this.isSoftwareGl = detectSoftwareWebGL();
@@ -171,16 +177,16 @@ export class GiethoornGameEngine {
     this.renderer.domElement.style.height = '100%';
     this.container.appendChild(this.renderer.domElement);
 
-    // 2. Scene & Balanced Cold Winter Mist Fog (keeps bridges & village houses clear as landmarks)
+    // 2. Scene & Balanced Cold Winter Mist Fog (keeps bridges, village houses & Bovenwijde islands readable)
     this.scene = new THREE.Scene();
     const winterMistColor = 0xd2dce0;
     this.scene.background = new THREE.Color(winterMistColor);
-    this.scene.fog = new THREE.Fog(winterMistColor, 50, 175);
+    this.scene.fog = new THREE.Fog(winterMistColor, 58, 255);
 
     // 3. Camera & Three.js EffectComposer Winter Postprocessing
     const w = Math.max(1, this.container.clientWidth || window.innerWidth);
     const h = Math.max(1, this.container.clientHeight || window.innerHeight);
-    this.camera = new THREE.PerspectiveCamera(57, w / h, 0.2, 260);
+    this.camera = new THREE.PerspectiveCamera(57, w / h, 0.2, 380);
     this.renderer.setSize(w, h, false);
     this.postPipeline = createWinterPostProcessing(this.renderer, this.scene, this.camera, w, h);
 
@@ -241,7 +247,7 @@ export class GiethoornGameEngine {
     this.bindEvents();
 
     if (autostart) {
-      this.startGame();
+      this.startGame(startZone);
     } else {
       document.body.dataset.state = 'title';
       this.pushHud(true);
@@ -298,7 +304,7 @@ export class GiethoornGameEngine {
     const skyTex = new THREE.CanvasTexture(skyCanvas);
     skyTex.colorSpace = THREE.SRGBColorSpace;
     this.skyDome = new THREE.Mesh(
-      new THREE.SphereGeometry(220, 16, 12),
+      new THREE.SphereGeometry(320, 16, 12),
       new THREE.MeshBasicMaterial({ map: skyTex, side: THREE.BackSide, fog: false, depthWrite: false }),
     );
     this.scene.add(this.skyDome);
@@ -321,7 +327,7 @@ export class GiethoornGameEngine {
     this.sunSprite = new THREE.Sprite(
       new THREE.SpriteMaterial({ map: sunTex, transparent: true, fog: false, depthWrite: false }),
     );
-    this.sunSprite.scale.set(48, 48, 1);
+    this.sunSprite.scale.set(62, 62, 1);
     this.scene.add(this.sunSprite);
   }
 
@@ -336,9 +342,9 @@ export class GiethoornGameEngine {
     );
     this.skyDome.position.set(wx, 0, wz);
     this.sunSprite.position.set(
-      wx + SUN_DIR.x * 168,
-      SUN_DIR.y * 168 + 6,
-      wz + SUN_DIR.z * 168,
+      wx + SUN_DIR.x * 245,
+      SUN_DIR.y * 245 + 8,
+      wz + SUN_DIR.z * 245,
     );
   }
 
@@ -423,6 +429,9 @@ export class GiethoornGameEngine {
     }
     if (obs.kind === 'bridge_pillars') {
       return { group: createHighBridge(this.textures, obs.pillarXs ?? [0]), animPhase: 0 };
+    }
+    if (obs.kind === 'ice_crack') {
+      return { group: createIceCrack(this.textures, obs.width, obs.depth), animPhase: 0 };
     }
     if (obs.kind === 'snowdrift') {
       return { group: createSnowdrift(this.textures, obs.width, obs.depth), animPhase: 0 };
@@ -697,12 +706,57 @@ export class GiethoornGameEngine {
     this.pendingStridePress = true;
   }
 
-  public startGame(): void {
+  public startGame(startZone: 'village' | 'lake' = 'village'): void {
     this.audio.unlock();
     this.keysHeld.clear();
     this.touchInput = { left: false, right: false, duck: false, stridePressed: false };
     this.pendingStridePress = false;
     startRun(this.sim);
+    if (startZone === 'lake') {
+      // Enter directly onto open Bovenwijde lake facing Hoofdeiland with lake-appropriate obstacles
+      this.sim.distance = Math.round(LOOP_LENGTH * 0.44);
+      this.sim.obstacles = [
+        {
+          id: this.sim.nextEntityId++,
+          kind: 'ice_crack',
+          x: -4.2,
+          baseX: -4.2,
+          z: -34,
+          width: 6.2,
+          depth: 3.0,
+          height: 0.35,
+          speed: 0,
+          weaveAmp: 0,
+          weaveFreq: 0,
+          weavePhase: 0,
+          variant: 0,
+          passed: false,
+          hit: false,
+        },
+        {
+          id: this.sim.nextEntityId++,
+          kind: 'skater_glide',
+          x: 5.5,
+          baseX: 5.5,
+          z: -48,
+          width: 0.84,
+          depth: 0.84,
+          height: 1.72,
+          speed: 6.5,
+          weaveAmp: 0,
+          weaveFreq: 0,
+          weavePhase: 0,
+          variant: 2,
+          passed: false,
+          hit: false,
+        },
+      ];
+      this.sim.mugs = [
+        { id: this.sim.nextEntityId++, x: 2.2, z: -22, bobPhase: 0.3, collected: false },
+        { id: this.sim.nextEntityId++, x: 4.0, z: -29, bobPhase: 1.1, collected: false },
+      ];
+      this.sim.nextSpawnDist = this.sim.distance + 18;
+    }
     document.body.dataset.state = 'playing';
     this.lastReportedPhase = 'playing';
     this.snapCameraToPlayer();
@@ -955,20 +1009,25 @@ export class GiethoornGameEngine {
       this.camera.position.copy(this.camPos);
       this.camera.lookAt(this.camLook);
     } else {
-      const backDist = 5.35 + (p.speed - WORLD.BASE_CRUISE_SPEED) * 0.045;
+      // Gently open up the chase camera & FOV when skating out onto wide open Bovenwijde lake
+      const lakeWeight = Math.max(0, Math.min(1, (this.pSample.halfWidth - 7.5) / 10.0));
+      const backDist = 5.35 + (p.speed - WORLD.BASE_CRUISE_SPEED) * 0.045 + lakeWeight * 1.45;
+      const latFollow = 0.70 + lakeWeight * 0.16;
+      const lookFollow = 0.42 + lakeWeight * 0.24;
+
       sampleLoop(this.sim.distance - backDist, this.camSample);
-      sampleLoop(this.sim.distance + 21, this.lookSample);
+      sampleLoop(this.sim.distance + 21 + lakeWeight * 7, this.lookSample);
 
-      const tCamX = this.camSample.x + this.camSample.nx * (p.x * 0.7);
-      const tCamY = 2.82 - p.crouch * 0.68;
-      const tCamZ = this.camSample.z + this.camSample.nz * (p.x * 0.7);
+      const tCamX = this.camSample.x + this.camSample.nx * (p.x * latFollow);
+      const tCamY = 2.82 + lakeWeight * 0.62 - p.crouch * 0.68;
+      const tCamZ = this.camSample.z + this.camSample.nz * (p.x * latFollow);
 
-      const tLookX = this.lookSample.x + this.lookSample.nx * (p.x * 0.42);
-      const tLookY = 1.32 - p.crouch * 0.32;
-      const tLookZ = this.lookSample.z + this.lookSample.nz * (p.x * 0.42);
+      const tLookX = this.lookSample.x + this.lookSample.nx * (p.x * lookFollow);
+      const tLookY = 1.32 + lakeWeight * 0.18 - p.crouch * 0.32;
+      const tLookZ = this.lookSample.z + this.lookSample.nz * (p.x * lookFollow);
 
       const targetRoll = -p.vx * 0.008;
-      const targetFov = 57 + Math.max(0, p.speed - WORLD.BASE_CRUISE_SPEED) * 0.82;
+      const targetFov = 57 + Math.max(0, p.speed - WORLD.BASE_CRUISE_SPEED) * 0.82 + lakeWeight * 5.0;
 
       this.camPos.x += (tCamX - this.camPos.x) * damp;
       this.camPos.y += (tCamY - this.camPos.y) * damp;
