@@ -1,0 +1,6 @@
+{
+  "name": "Giethoorn Ice Run 2004",
+  "description": "A retro 2004 PS2 RenderWare-inspired 3D endless-runner ice skating game down the frozen Dutch canals of Giethoorn.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
